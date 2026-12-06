@@ -47,6 +47,8 @@ export async function checkForUpdate(silent = true): Promise<boolean> {
       return false;
     }
     const update = await check();
+    // Signature post-quantique (ML-DSA-65) du manifeste : refus sans elle (voir pq_update.rs).
+    if (update) await invoke("update_verify_pq", { raw: update.rawJson });
     if (!update) {
       if (!silent) await message("NiTruX est à jour.", { title: "Mise à jour" });
       return false;

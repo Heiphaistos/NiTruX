@@ -8,6 +8,7 @@ use sysinfo::System;
 #[cfg(test)]
 pub(crate) static TEST_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+mod pq_update;
 mod accounts;
 mod admin_history;
 mod backup;
@@ -173,6 +174,7 @@ pub fn run() {
         .manage(Mutex::new(System::new_all()))
         .manage(terminal::TerminalState::default())
         .invoke_handler(tauri::generate_handler![
+            crate::pq_update::update_verify_pq,
             system::get_system_snapshot,
             install_info::get_install_info,
             disk_image::list_whole_disks,

@@ -212,6 +212,10 @@ def main():
     if a.sans_televersement:
         print("[canal] pret dans %s (non televerse)" % prep)
         return 0
+    # Seconde signature, post-quantique (ML-DSA-65) : champ pq_signature de latest.json (en CI, l'etape du workflow s'en charge).
+    cle_pq = os.environ.get("UPDATE_SIGNING_KEY_PQ") or io.open("D:/MDP/nitrux-pq-update.sk.b64", encoding="utf-8").read()
+    executer(["node", "D:/Projet/outils/pq-update/sign-update-pq.mjs", "nitrux", "manifest", os.path.join(prep, "latest.json")],
+             env=dict(os.environ, UPDATE_SIGNING_KEY_PQ=cle_pq.strip()))
     print("[canal] televersement vers %s:%s" % (vps, VPS_DIR))
     fichiers = [os.path.join(prep, n) for n in sorted(os.listdir(prep))]
     executer(["scp", "-o", "BatchMode=yes"] + fichiers + ["%s:%s/" % (vps, VPS_DIR)])
