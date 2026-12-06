@@ -57,6 +57,7 @@ fn verify_manifest_with(public_key_b64: &str, manifest: &Value) -> Result<(), St
 }
 
 /// Vérifie un fichier isolé (ex. exe portable) : la signature couvre `DOMAIN + nom + SHA-256` (hex minuscule).
+#[allow(dead_code)] // utilisée seulement par les applis qui ont un exécutable portable
 pub fn verify_file(name: &str, sha256_hex: &str, signature_b64: &str) -> Result<(), String> {
     let message = format!("{DOMAIN}file:{name}\nsha256:{}\n", sha256_hex.to_ascii_lowercase());
     verify_with(PUBLIC_KEY_B64, message.as_bytes(), signature_b64)
