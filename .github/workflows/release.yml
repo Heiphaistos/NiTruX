@@ -29,6 +29,11 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Le tag doit égaler la version de tous les fichiers (package, tauri, Cargo, PKGBUILD)
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          python3 outils/version.py "$v" >/dev/null
+          git diff --exit-code || { echo "::error::Versions désynchronisées : lancer python3 outils/version.py $v puis recréer le tag"; exit 1; }
       - name: Dépendances système Tauri
         run: |
           sudo apt-get update
