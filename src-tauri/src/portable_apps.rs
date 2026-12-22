@@ -134,7 +134,8 @@ fn validate_asset_url(url: &str) -> Result<(), String> {
     if url.starts_with("https://github.com/") { Ok(()) } else { Err(format!("adresse de téléchargement inattendue : {url}")) }
 }
 
-fn resolve_appimage_asset(owner: &str, repo: &str) -> Result<(String, String), String> {
+/// (nom, url, empreinte SHA-256 publiée par GitHub si la release en a une).
+fn resolve_appimage_asset(owner: &str, repo: &str) -> Result<(String, String, Option<String>), String> {
     validate_github_name(owner)?;
     validate_github_name(repo)?;
     let api_url = format!("https://api.github.com/repos/{owner}/{repo}/releases/latest");
@@ -148,22 +149,40 @@ fn resolve_appimage_asset(owner: &str, repo: &str) -> Result<(String, String), S
     let assets = json["assets"]
         .as_array()
         .ok_or_else(|| format!("aucune release trouvée pour {owner}/{repo}"))?;
-    let assets: Vec<(String, String)> = assets
+    let list: Vec<(String, String)> = assets
         .iter()
         .filter_map(|a| Some((a["name"].as_str()?.to_string(), a["browser_download_url"].as_str()?.to_string())))
         .collect();
-    pick_appimage_asset(&assets, owner, repo)
+    let (name, url) = pick_appimage_asset(&list, owner, repo)?;
+    let digest = assets
+        .iter()
+        .find(|a| a["name"].as_str() == Some(name.as_str()))
+        .and_then(|a| a["digest"].as_str())
+        .and_then(|d| d.strip_prefix("sha256:"))
+        .map(|d| d.to_ascii_lowercase());
+    Ok((name, url, digest))
+}
+
+/// SHA-256 hexadécimal d'un fichier (lecture en flux).
+fn sha256_file(path: &str) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    let mut f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut h = Sha256::new();
+    std::io::copy(&mut f, &mut h).map_err(|e| e.to_string())?;
+    Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
 #[tauri::command]
 pub fn download_portable_app(owner: String, repo: String) -> Result<PortableAppFile, String> {
-    let (filename, url) = resolve_appimage_asset(&owner, &repo)?;
+    let (filename, url, digest) = resolve_appimage_asset(&owner, &repo)?;
     validate_filename(&filename)?;
     validate_asset_url(&url)?;
 
     let dir = portable_apps_dir()?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("impossible de créer {dir} : {e}"))?;
     let dest_path = format!("{dir}/{filename}");
+    // Téléchargé à côté puis renommé seulement s'il est intègre : jamais de fichier exécutable non vérifié.
+    let tmp_path = format!("{dest_path}.part");
 
     // `-f`: without it, curl treats an HTTP error response (e.g. a 404 if
     // the resolved asset moved or was deleted between resolve_appimage_asset
@@ -176,9 +195,17 @@ pub fn download_portable_app(owner: String, repo: String) -> Result<PortableAppF
     // an HTTP error instead.
     subprocess::run_with_timeout(
         "curl",
-        &["-sfL", "--proto", "=https", "--proto-redir", "=https", "--max-time", "300", "-o", &dest_path, &url],
+        &["-sfL", "--proto", "=https", "--proto-redir", "=https", "--max-time", "300", "-o", &tmp_path, &url],
         Duration::from_secs(310),
     )?;
+    if let Some(expected) = digest {
+        let actual = sha256_file(&tmp_path)?;
+        if actual != expected {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(format!("empreinte SHA-256 de {filename} invalide : téléchargement refusé"));
+        }
+    }
+    std::fs::rename(&tmp_path, &dest_path).map_err(|e| format!("impossible de finaliser {filename} : {e}"))?;
 
     let metadata =
         std::fs::metadata(&dest_path).map_err(|e| format!("téléchargement introuvable après coup : {e}"))?;
